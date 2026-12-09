@@ -46,6 +46,4 @@ RUN ln -s /workspace/speech.cpp/build/speech /usr/local/bin/speech
 
 WORKDIR /workspace/speech.cpp
 EXPOSE 8080
-ENTRYPOINT ["speech"]
-CMD ["serve", "--port", "8080", "haru-4b"]
-#CMD ["/bin/bash"]
+CMD ["/bin/bash"]
