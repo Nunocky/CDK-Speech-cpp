@@ -1,0 +1,37 @@
+# CDK（speech.cpp haru-4b on EC2）
+
+`../Dockerfile.vulkan` を g4dn.xlarge（T4）上でビルドし、`speech serve --port 8080 haru-4b` を起動する CDK スタックです。
+
+## 環境（dev / stg / prod）
+
+環境ごとに独立したスタック `SpeechCpp-dev` / `SpeechCpp-stg` / `SpeechCpp-prod` を持ちます（3環境とも同じ構成、CLI プロファイルのアカウント/リージョンにデプロイ）。
+
+## デプロイ / 削除
+
+```bash
+npm install
+npx cdk deploy SpeechCpp-dev
+npx cdk destroy SpeechCpp-dev
+```
+
+## 構成
+
+- AMI: Deep Learning Base AMI with Single CUDA (Amazon Linux 2023)（NVIDIA ドライバ・Docker・NVIDIA Container Toolkit 入り）
+- UserData で `Dockerfile.vulkan` を埋め込み → `docker build -t speech-cpp:vulkan` → systemd サービス `speech-cpp` として起動
+- `Dockerfile.vulkan` を変更して再デプロイするとインスタンスは作り直されます
+- セキュリティグループのインバウンドはすべて閉じています。接続は SSM Session Manager 経由
+
+初回はイメージのビルドとモデルのダウンロードで時間がかかります。
+
+- セットアップのログ: `sudo cat /var/log/cloud-init-output.log`
+- サーバーのログ: `journalctl -u speech-cpp -f`
+
+## ログイン / ポートフォワーディング
+
+前提: AWS CLI と Session Manager プラグイン（Mac: `brew install --cask session-manager-plugin`）
+
+```bash
+scripts/ssm.sh dev              # シェルに接続
+scripts/ssm.sh dev port         # localhost:8080 → インスタンスの 8080
+scripts/ssm.sh dev port 18080   # ローカル側のポートを変える場合
+```
