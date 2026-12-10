@@ -1,6 +1,6 @@
 # CDK（speech.cpp haru-4b on EC2）
 
-`../Dockerfile.cuda` を g4dn.xlarge（T4）上でビルドし、`speech serve --port 8080 haru-4b` を起動する CDK スタックです。
+speech.cpp を g4dn.xlarge（T4）のホスト上で Vulkan 版としてビルドし（コンテナは使いません）、`speech serve --port 8080 haru-4b` を起動する CDK スタックです。
 
 ## 環境（dev / stg / prod）
 
@@ -17,13 +17,14 @@ npx cdk destroy SpeechCpp-dev
 ## 構成
 
 - AMI: Deep Learning Base AMI with Single CUDA (Amazon Linux 2023)（NVIDIA ドライバ・Docker・NVIDIA Container Toolkit 入り）
-- UserData で `Dockerfile.cuda` を埋め込み → `docker build -t speech-cpp:cuda` → systemd サービス `speech-cpp` として起動
-- `Dockerfile.cuda` を変更して再デプロイするとインスタンスは作り直されます
+- UserData で Vulkan SDK を取得 → `/opt/speech.cpp` に clone して `-DGGML_VULKAN=ON` でビルド → systemd サービス `speech-cpp` として起動
+- コンテナ内では NVIDIA の Vulkan が初期化できないため、ホストで直接動かしています（`../README.md` 参照）
+- UserData を変更して再デプロイするとインスタンスは作り直されます
 - セキュリティグループのインバウンドはすべて閉じています。接続は SSM Session Manager 経由
 
 初回はイメージのビルドとモデルのダウンロードで時間がかかります。
 
-- セットアップのログ: `sudo cat /var/log/cloud-init-output.log`
+- セットアップのログ: `sudo tail -f /var/log/cloud-init-output.log`
 - サーバーのログ: `sudo journalctl -u speech-cpp -f`
 
 ## ログイン / ポートフォワーディング

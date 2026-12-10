@@ -1,5 +1,3 @@
-import * as fs from 'fs';
-import * as path from 'path';
 import * as cdk from 'aws-cdk-lib/core';
 import * as ec2 from 'aws-cdk-lib/aws-ec2';
 import { Construct } from 'constructs';
@@ -19,28 +17,31 @@ export class CdkStack extends cdk.Stack {
     sg.addEgressRule(ec2.Peer.anyIpv4(), ec2.Port.tcp(80), 'HTTP');
     sg.addEgressRule(ec2.Peer.anyIpv4(), ec2.Port.tcp(443), 'HTTPS');
 
-    // Build ../Dockerfile.cuda on the instance and run `speech serve haru-4b` as a systemd service.
-    // The Dockerfile is embedded in user data, so no git clone is needed.
-    // ponytail: the model is re-downloaded whenever the container is recreated; mount a volume for its cache if that hurts.
-    const dockerfile = fs.readFileSync(path.join(__dirname, '../../Dockerfile.cuda'), 'utf8');
+    // Build speech.cpp with Vulkan directly on the host and run `speech serve haru-4b` as a systemd service.
+    // No container: inside Docker the NVIDIA Vulkan ICD fails to init on this AMI (see ../README.md), the host works.
+    const vk = '1.3.296.0';
     const userData = ec2.UserData.forLinux();
     userData.addCommands(
       'set -euxo pipefail',
-      'mkdir -p /opt/speech-cpp',
-      `cat > /opt/speech-cpp/Dockerfile <<'EOF'\n${dockerfile}\nEOF`,
-      'systemctl enable --now docker',
-      'docker build -t speech-cpp:cuda /opt/speech-cpp',
+      // No weak deps: they pull in mesa-vulkan-drivers (llvmpipe), which ggml could pick instead of the T4.
+      'dnf install -y --setopt=install_weak_deps=False gcc-c++ libstdc++-static make cmake git xz vulkan-loader',
+      `mkdir -p /opt/vulkan && curl -fsSL https://sdk.lunarg.com/sdk/download/${vk}/linux/vulkansdk-linux-x86_64-${vk}.tar.xz | tar -xJ -C /opt/vulkan`,
+      // Only for the build (headers + glslc); setup-env.sh is not `set -u` safe, so set the two vars it would.
+      `export VULKAN_SDK=/opt/vulkan/${vk}/x86_64 PATH=/opt/vulkan/${vk}/x86_64/bin:$PATH`,
+      'git clone --recursive https://github.com/nyosegawa/speech.cpp.git /opt/speech.cpp',
+      'cmake -S /opt/speech.cpp -B /opt/speech.cpp/build -DCMAKE_BUILD_TYPE=Release -DGGML_VULKAN=ON -DBUILD_SHARED_LIBS=OFF',
+      'cmake --build /opt/speech.cpp/build -j"$(nproc)"',
       `cat > /etc/systemd/system/speech-cpp.service <<'EOF'
 [Unit]
-Description=speech.cpp haru-4b server
-After=docker.service
-Requires=docker.service
+Description=speech.cpp haru-4b server (Vulkan)
+After=network-online.target
+Wants=network-online.target
 
 [Service]
-ExecStartPre=-/usr/bin/docker rm -f speech-cpp
-# Host network: speech serve binds 127.0.0.1 (the Web UI only exists on loopback), so -p mapping can't reach it.
-ExecStart=/usr/bin/docker run --rm --name speech-cpp --gpus all --network host speech-cpp:cuda speech serve --port 8080 haru-4b
-ExecStop=/usr/bin/docker stop speech-cpp
+# Model cache lives under $HOME.
+Environment=HOME=/root
+WorkingDirectory=/opt/speech.cpp
+ExecStart=/opt/speech.cpp/build/speech serve --port 8080 haru-4b
 Restart=on-failure
 
 [Install]
@@ -58,7 +59,7 @@ EOF`,
       securityGroup: sg,
       ssmSessionPermissions: true, // AmazonSSMManagedInstanceCore for Session Manager
       instanceType: new ec2.InstanceType('g4dn.xlarge'), // T4
-      // DLAMI ships the NVIDIA driver, Docker and the NVIDIA Container Toolkit (`--gpus all`).
+      // DLAMI ships the NVIDIA driver (with its Vulkan ICD).
       machineImage: ec2.MachineImage.lookup({
         name: 'Deep Learning Base AMI with Single CUDA (Amazon Linux 2023) *',
         owners: ['amazon'],
@@ -66,7 +67,7 @@ EOF`,
       }),
       blockDevices: [{
         deviceName: '/dev/xvda',
-        // CUDA devel image + build + model; 64GB (as for Irodori) is tight.
+        // Vulkan SDK + build + model; 64GB (as for Irodori) is tight.
         volume: ec2.BlockDeviceVolume.ebs(128, { volumeType: ec2.EbsDeviceVolumeType.GP3, encrypted: true }),
       }],
     });

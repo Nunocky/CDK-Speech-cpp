@@ -2,7 +2,7 @@ import * as cdk from 'aws-cdk-lib/core';
 import { Match, Template } from 'aws-cdk-lib/assertions';
 import { CdkStack } from '../lib/cdk-stack';
 
-test('g4dn instance, closed SG, docker build + service in user data', () => {
+test('g4dn instance, closed SG, native Vulkan build + service in user data', () => {
   const app = new cdk.App();
   const stack = new CdkStack(app, 'TestStack', { env: { account: '123456789012', region: 'us-east-1' } });
   const t = Template.fromStack(stack);
@@ -20,8 +20,8 @@ test('g4dn instance, closed SG, docker build + service in user data', () => {
     ],
   });
   const userData = JSON.stringify(t.findResources('AWS::EC2::Instance'));
-  expect(userData).toContain('DGGML_CUDA=ON');
-  expect(userData).toContain('docker build -t speech-cpp:cuda');
+  expect(userData).toContain('DGGML_VULKAN=ON');
+  expect(userData).toContain('/opt/speech.cpp/build/speech serve --port 8080 haru-4b');
   expect(userData).toContain('systemctl enable --now speech-cpp');
   t.resourceCountIs('AWS::EC2::NatGateway', 0);
   t.hasResourceProperties('AWS::IAM::Role', {
