@@ -20,8 +20,8 @@ test('g4dn instance, closed SG, docker build + service in user data', () => {
     ],
   });
   const userData = JSON.stringify(t.findResources('AWS::EC2::Instance'));
-  expect(userData).toContain('DGGML_VULKAN=ON');
-  expect(userData).toContain('docker build -t speech-cpp:vulkan');
+  expect(userData).toContain('DGGML_CUDA=ON');
+  expect(userData).toContain('docker build -t speech-cpp:cuda');
   expect(userData).toContain('systemctl enable --now speech-cpp');
   t.resourceCountIs('AWS::EC2::NatGateway', 0);
   t.hasResourceProperties('AWS::IAM::Role', {

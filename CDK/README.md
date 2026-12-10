@@ -1,6 +1,6 @@
 # CDK（speech.cpp haru-4b on EC2）
 
-`../Dockerfile.vulkan` を g4dn.xlarge（T4）上でビルドし、`speech serve --port 8080 haru-4b` を起動する CDK スタックです。
+`../Dockerfile.cuda` を g4dn.xlarge（T4）上でビルドし、`speech serve --port 8080 haru-4b` を起動する CDK スタックです。
 
 ## 環境（dev / stg / prod）
 
@@ -17,14 +17,14 @@ npx cdk destroy SpeechCpp-dev
 ## 構成
 
 - AMI: Deep Learning Base AMI with Single CUDA (Amazon Linux 2023)（NVIDIA ドライバ・Docker・NVIDIA Container Toolkit 入り）
-- UserData で `Dockerfile.vulkan` を埋め込み → `docker build -t speech-cpp:vulkan` → systemd サービス `speech-cpp` として起動
-- `Dockerfile.vulkan` を変更して再デプロイするとインスタンスは作り直されます
+- UserData で `Dockerfile.cuda` を埋め込み → `docker build -t speech-cpp:cuda` → systemd サービス `speech-cpp` として起動
+- `Dockerfile.cuda` を変更して再デプロイするとインスタンスは作り直されます
 - セキュリティグループのインバウンドはすべて閉じています。接続は SSM Session Manager 経由
 
 初回はイメージのビルドとモデルのダウンロードで時間がかかります。
 
 - セットアップのログ: `sudo cat /var/log/cloud-init-output.log`
-- サーバーのログ: `journalctl -u speech-cpp -f`
+- サーバーのログ: `sudo journalctl -u speech-cpp -f`
 
 ## ログイン / ポートフォワーディング
 
@@ -33,5 +33,7 @@ npx cdk destroy SpeechCpp-dev
 ```bash
 scripts/ssm.sh dev              # シェルに接続
 scripts/ssm.sh dev port         # localhost:8080 → インスタンスの 8080
-scripts/ssm.sh dev port 18080   # ローカル側のポートを変える場合
+scripts/ssm.sh dev port 18080   # ローカル側のポートを変える場合（API のみ。Web UI は Host チェックで 403）
 ```
+
+Web UI: ポートフォワード後に http://localhost:8080/ を開く。API: `http://localhost:8080/v1/...`（OpenAI 互換のサブセット）

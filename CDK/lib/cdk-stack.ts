@@ -19,17 +19,17 @@ export class CdkStack extends cdk.Stack {
     sg.addEgressRule(ec2.Peer.anyIpv4(), ec2.Port.tcp(80), 'HTTP');
     sg.addEgressRule(ec2.Peer.anyIpv4(), ec2.Port.tcp(443), 'HTTPS');
 
-    // Build ../Dockerfile.vulkan on the instance and run `speech serve haru-4b` as a systemd service.
+    // Build ../Dockerfile.cuda on the instance and run `speech serve haru-4b` as a systemd service.
     // The Dockerfile is embedded in user data, so no git clone is needed.
     // ponytail: the model is re-downloaded whenever the container is recreated; mount a volume for its cache if that hurts.
-    const dockerfile = fs.readFileSync(path.join(__dirname, '../../Dockerfile.vulkan'), 'utf8');
+    const dockerfile = fs.readFileSync(path.join(__dirname, '../../Dockerfile.cuda'), 'utf8');
     const userData = ec2.UserData.forLinux();
     userData.addCommands(
       'set -euxo pipefail',
       'mkdir -p /opt/speech-cpp',
       `cat > /opt/speech-cpp/Dockerfile <<'EOF'\n${dockerfile}\nEOF`,
       'systemctl enable --now docker',
-      'docker build -t speech-cpp:vulkan /opt/speech-cpp',
+      'docker build -t speech-cpp:cuda /opt/speech-cpp',
       `cat > /etc/systemd/system/speech-cpp.service <<'EOF'
 [Unit]
 Description=speech.cpp haru-4b server
@@ -38,8 +38,8 @@ Requires=docker.service
 
 [Service]
 ExecStartPre=-/usr/bin/docker rm -f speech-cpp
-# --gpus alone exposes only compute/utility; Vulkan needs the graphics capability (ICD + libGLX_nvidia).
-ExecStart=/usr/bin/docker run --rm --name speech-cpp --gpus all -e NVIDIA_DRIVER_CAPABILITIES=all -p 8080:8080 speech-cpp:vulkan speech serve --port 8080 haru-4b
+# Host network: speech serve binds 127.0.0.1 (the Web UI only exists on loopback), so -p mapping can't reach it.
+ExecStart=/usr/bin/docker run --rm --name speech-cpp --gpus all --network host speech-cpp:cuda speech serve --port 8080 haru-4b
 ExecStop=/usr/bin/docker stop speech-cpp
 Restart=on-failure
 
@@ -66,7 +66,7 @@ EOF`,
       }),
       blockDevices: [{
         deviceName: '/dev/xvda',
-        // Vulkan SDK + build + model; 64GB (as for Irodori) is tight.
+        // CUDA devel image + build + model; 64GB (as for Irodori) is tight.
         volume: ec2.BlockDeviceVolume.ebs(128, { volumeType: ec2.EbsDeviceVolumeType.GP3, encrypted: true }),
       }],
     });
